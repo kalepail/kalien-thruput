@@ -1,8 +1,43 @@
 import path from "node:path";
-import { defineConfig, type PluginOption } from "vite";
+import { defineConfig, type Plugin, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
+
+function leaderboardHtml(): Plugin {
+  return {
+    name: "kalien:leaderboard-html",
+    apply: "build",
+    applyToEnvironment: (environment) => environment.name === "client",
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const index = bundle["index.html"];
+        if (index?.type !== "asset" || typeof index.source !== "string") {
+          this.error("Expected Vite to build index.html before emitting leaderboard.html");
+        }
+
+        // Workers serves leaderboard.html at /leaderboard with the existing app bundle.
+        const title = "Leaderboard | Kalien";
+        const description =
+          "Explore rolling and all-time Kalien leaderboard rankings. The Thruput score contract replays every run on-chain.";
+        const url = "https://thruput.kalien.xyz/leaderboard";
+        const source = index.source
+          .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+          .replace(
+            /((?:property="og:title"|name="twitter:title")\s+content=")[^"]*"/g,
+            `$1${title}"`,
+          )
+          .replace(
+            /((?:name="description"|property="og:description"|name="twitter:description")\s+content=")[^"]*"/g,
+            `$1${description}"`,
+          )
+          .replace(/(rel="canonical" href="|property="og:url" content=")[^"]*"/g, `$1${url}"`);
+        this.emitFile({ type: "asset", fileName: "leaderboard.html", source });
+      },
+    },
+  };
+}
 
 // Dev-only proxies (`vite dev`). A build ignores them, so an exported variable
 // cannot change the production bundle (review item 17).
@@ -27,7 +62,12 @@ export default defineConfig(({ command }) => {
     ...(rpcProxy ? { "/rpc": { target: rpcProxy, changeOrigin: true, rewrite: () => "/" } } : {}),
   };
   return {
-    plugins: [tailwindcss(), react(), ...(apiProxy ? [] : [cloudflare() as PluginOption])],
+    plugins: [
+      tailwindcss(),
+      react(),
+      ...(apiProxy ? [] : [cloudflare() as PluginOption]),
+      leaderboardHtml(),
+    ],
     define: {
       __KALIEN_RPC_PROXY__: JSON.stringify(Boolean(rpcProxy)),
     },
